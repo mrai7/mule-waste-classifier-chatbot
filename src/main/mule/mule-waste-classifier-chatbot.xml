@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:ms-aichain="http://www.mulesoft.org/schema/mule/ms-aichain"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+      http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+      http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+      http://www.mulesoft.org/schema/mule/ms-aichain http://www.mulesoft.org/schema/mule/ms-aichain/current/mule-ms-aichain.xsd">
+
+    <!-- HTTP Listener Config -->
+    <http:listener-config name="HTTP_Listener_config">
+        <http:listener-connection host="0.0.0.0" port="8083"/>
+        <http:listener-interceptors>
+            <http:cors-interceptor>
+                <http:origins>
+                    <http:public-resource />
+                </http:origins>
+            </http:cors-interceptor>
+        </http:listener-interceptors>
+    </http:listener-config>
+
+    <!-- AI Chain Config (FIXED: Uses a standard property placeholder instead of runtime script expression) -->
+    <ms-aichain:config
+            name="MuleSoft_AI_Chain_Config"
+            llmType="AZURE_OPENAI"
+            configType="Environment Variables"
+            modelName="gpt-4o"
+            filePath="${mule.home}/apps/config/openai-config.json"
+            doc:name="MuleSoft AI Chain Config"/>
+
+    <!-- Main Flow -->
+    <flow name="mule-ai-connectorFlow">
+
+        <!-- FIXED: Removed redundant, broken double-wrapped manual headers -->
+        <http:listener config-ref="HTTP_Listener_config" path="/api/chat" allowedMethods="POST, OPTIONS">
+            <http:response statusCode="200" />
+            <http:error-response statusCode="500">
+                <http:body><![CDATA[#[payload]]]></http:body>
+            </http:error-response>
+        </http:listener>
+
+        <!-- Chat processing -->
+        <ms-aichain:chat-answer-prompt doc:name="Chat answer prompt" doc:id="56e8709d-9320-44c1-bcc6-b21408369092" config-ref="MuleSoft_AI_Chain_Config">
+            <ms-aichain:prompt><![CDATA[#[output application/java
+---
+"System Rules: You are a recycling and rewards assistant. Rule 1: Aluminum cans earn 10 points. Rule 2: Plastic bottles (PET 1) earn 5 points. Rule 3: Glass jars earn 8 points. Rule 4: Cardboard must be flattened, earns 2 points per kg. Always calculate points and explain recycling steps based on these rules. User Question: " ++ (payload.userMessage default "")]]]></ms-aichain:prompt>
+        </ms-aichain:chat-answer-prompt>
+
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    reply: payload.response default "No response"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+
+    </flow>
+
+</mule>
